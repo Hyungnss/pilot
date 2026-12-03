@@ -754,6 +754,104 @@ class DueDateTest(unittest.TestCase):
                 self.assertIn(f"{argv[1]}번 할 일이 없습니다", err)
         self.assertEqual(self.read_data(), [{"text": "보고서", "done": False}])
 
+    def add_search_sample(self):
+        """1 우유 사기(12-20), 2 Milk tea(12-05), 3 빵 사기, 4 우유 버리기(완료, 12-01)."""
+        self.run_cli("add", "우유", "사기", "--due", "2026-12-20")
+        self.run_cli("add", "Milk", "tea", "--due", "2026-12-05")
+        self.run_cli("add", "빵", "사기")
+        self.run_cli("add", "우유", "버리기", "--due", "2026-12-01")
+        self.run_cli("done", "4")
+
+    def test_list_search_match(self):
+        self.add_search_sample()
+        code, out, _ = self.run_cli("list", "--search", "사기")
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            out.strip(), "1. [ ] 우유 사기 (마감 2026-12-20)\n3. [ ] 빵 사기"
+        )
+
+    def test_list_search_ignores_case(self):
+        self.add_search_sample()
+        for word in ("milk", "MILK", "mIlK", "Tea"):
+            with self.subTest(word=word):
+                code, out, _ = self.run_cli("list", "--search", word)
+                self.assertEqual(code, 0)
+                self.assertEqual(out.strip(), "2. [ ] Milk tea (마감 2026-12-05)")
+
+    def test_list_search_no_match(self):
+        self.add_search_sample()
+        code, out, _ = self.run_cli("list", "--search", "커피")
+        self.assertEqual(code, 0)
+        self.assertEqual(out.strip(), '검색 "커피": 맞는 할 일이 없습니다.')
+        # --all 이어도 같다.
+        _, out, _ = self.run_cli("list", "--all", "--search", "커피")
+        self.assertEqual(out.strip(), '검색 "커피": 맞는 할 일이 없습니다.')
+
+    def test_list_search_on_empty_list(self):
+        code, out, _ = self.run_cli("list", "--search", "우유")
+        self.assertEqual(code, 0)
+        self.assertEqual(out.strip(), "할 일이 없습니다.")
+
+    def test_list_search_with_hidden(self):
+        # 찾은 것 가운데 완료한 것만 숨기고, 숨긴 개수도 찾은 것 안에서 센다.
+        self.add_search_sample()
+        _, out, _ = self.run_cli("list", "--search", "우유")
+        self.assertEqual(
+            out.strip(),
+            "1. [ ] 우유 사기 (마감 2026-12-20)\n"
+            "(완료한 할 일 1개 숨김, 전부 보려면 list --all)",
+        )
+
+    def test_list_search_all_matches_hidden(self):
+        self.add_search_sample()
+        code, out, _ = self.run_cli("list", "--search", "버리기")
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            out.strip(),
+            '검색 "버리기": 맞는 남은 할 일이 없습니다.\n'
+            "(완료한 할 일 1개 숨김, 전부 보려면 list --all)",
+        )
+
+    def test_list_search_with_all(self):
+        self.add_search_sample()
+        _, out, _ = self.run_cli("list", "--all", "--search", "우유")
+        self.assertEqual(
+            out.strip(),
+            "1. [ ] 우유 사기 (마감 2026-12-20)\n4. [x] 우유 버리기 (마감 2026-12-01)",
+        )
+
+    def test_list_search_with_sort_due_keeps_numbers(self):
+        self.add_search_sample()
+        self.run_cli("add", "우유", "주문", "--due", "2026-12-10")
+        _, out, _ = self.run_cli("list", "--all", "--sort", "due", "--search", "우유")
+        self.assertEqual(
+            out.strip(),
+            "4. [x] 우유 버리기 (마감 2026-12-01)\n"
+            "5. [ ] 우유 주문 (마감 2026-12-10)\n"
+            "1. [ ] 우유 사기 (마감 2026-12-20)",
+        )
+        # 보이는 번호 그대로 done 하면 그 항목이 완료된다.
+        self.assertEqual(self.run_cli("done", "5")[1].strip(), "완료했습니다: 5. 우유 주문")
+
+    def test_list_search_empty_word(self):
+        self.add_search_sample()
+        for word in ("", "   "):
+            with self.subTest(word=word):
+                code, out, err = self.run_cli("list", "--search", word)
+                self.assertEqual(code, 1)
+                self.assertEqual(out, "")
+                self.assertIn("검색어가 비어 있습니다", err)
+        # 할 일이 없어도 빈 검색어는 오류다.
+        Path("todos.json").unlink()
+        code, _, err = self.run_cli("list", "--search", " ")
+        self.assertEqual(code, 1)
+        self.assertIn("검색어가 비어 있습니다", err)
+
+    def test_list_search_strips_word(self):
+        self.add_search_sample()
+        _, out, _ = self.run_cli("list", "--search", "  빵 ")
+        self.assertEqual(out.strip(), "3. [ ] 빵 사기")
+
     def test_edit_and_done_keep_due(self):
         self.run_cli("add", "하나", "--due", "2026-12-31")
         self.run_cli("edit", "1", "일")
