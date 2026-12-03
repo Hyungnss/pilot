@@ -28,8 +28,9 @@ class TodoLogicTest(unittest.TestCase):
     def test_mark_done_out_of_range(self):
         todos = [{"text": "a", "done": False}]
         for n in (0, 2, -1):
-            with self.assertRaises(ValueError):
-                todo.mark_done(todos, n)
+            with self.subTest(number=n):
+                with self.assertRaisesRegex(ValueError, rf"^{n}번 할 일이 없습니다\.$"):
+                    todo.mark_done(todos, n)
 
     def test_delete_todo_returns_item(self):
         todos = [{"text": "a", "done": False}, {"text": "b", "done": True}]
@@ -52,6 +53,32 @@ class TodoLogicTest(unittest.TestCase):
         todos = [{"text": "a", "done": True}, {"text": "b", "done": False}]
         self.assertEqual(todo.format_todos(todos), "1. [x] a\n2. [ ] b")
 
+    def test_format_hide_done_keeps_numbers(self):
+        todos = [
+            {"text": "a", "done": True},
+            {"text": "b", "done": False},
+            {"text": "c", "done": True},
+            {"text": "d", "done": False},
+        ]
+        self.assertEqual(
+            todo.format_todos(todos, show_done=False),
+            "2. [ ] b\n4. [ ] d\n(완료한 할 일 2개 숨김, 전부 보려면 list --all)",
+        )
+
+    def test_format_hide_done_nothing_hidden(self):
+        todos = [{"text": "a", "done": False}]
+        self.assertEqual(todo.format_todos(todos, show_done=False), "1. [ ] a")
+
+    def test_format_hide_done_all_done(self):
+        todos = [{"text": "a", "done": True}]
+        self.assertEqual(
+            todo.format_todos(todos, show_done=False),
+            "남은 할 일이 없습니다.\n(완료한 할 일 1개 숨김, 전부 보려면 list --all)",
+        )
+
+    def test_format_hide_done_empty(self):
+        self.assertEqual(todo.format_todos([], show_done=False), "할 일이 없습니다.")
+
 
 class TodoCliTest(unittest.TestCase):
     def setUp(self):
@@ -73,9 +100,40 @@ class TodoCliTest(unittest.TestCase):
         self.assertEqual(self.run_cli("add", "책", "읽기")[0], 0)
         self.assertEqual(self.run_cli("add", "운동")[0], 0)
         self.assertEqual(self.run_cli("done", "1")[0], 0)
-        code, out, _ = self.run_cli("list")
+        code, out, _ = self.run_cli("list", "--all")
         self.assertEqual(code, 0)
         self.assertEqual(out.strip(), "1. [x] 책 읽기\n2. [ ] 운동")
+
+    def test_list_hides_done_by_default(self):
+        for text in ("하나", "둘", "셋"):
+            self.run_cli("add", text)
+        self.run_cli("done", "2")
+        code, out, _ = self.run_cli("list")
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            out.strip(),
+            "1. [ ] 하나\n3. [ ] 셋\n(완료한 할 일 1개 숨김, 전부 보려면 list --all)",
+        )
+        # 보이는 번호 그대로 done, delete 할 수 있다.
+        self.assertEqual(self.run_cli("done", "3")[1].strip(), "완료했습니다: 3. 셋")
+        self.assertEqual(self.run_cli("delete", "1")[1].strip(), "삭제했습니다: 1. 하나")
+
+    def test_list_all_done(self):
+        self.run_cli("add", "하나")
+        self.run_cli("done", "1")
+        code, out, _ = self.run_cli("list")
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            out.strip(),
+            "남은 할 일이 없습니다.\n(완료한 할 일 1개 숨김, 전부 보려면 list --all)",
+        )
+        _, out, _ = self.run_cli("list", "--all")
+        self.assertEqual(out.strip(), "1. [x] 하나")
+
+    def test_list_all_when_no_file(self):
+        code, out, _ = self.run_cli("list", "--all")
+        self.assertEqual(code, 0)
+        self.assertEqual(out.strip(), "할 일이 없습니다.")
 
     def test_saves_in_current_directory(self):
         self.run_cli("add", "하나")
@@ -137,7 +195,7 @@ class TodoCliTest(unittest.TestCase):
         self.run_cli("add", "하나")
         self.assertEqual(self.run_cli("done", "1")[0], 0)
         self.assertEqual(self.run_cli("done", "1")[0], 0)
-        _, out, _ = self.run_cli("list")
+        _, out, _ = self.run_cli("list", "--all")
         self.assertEqual(out.strip(), "1. [x] 하나")
 
     def test_no_tmp_left_after_save(self):
@@ -165,7 +223,7 @@ class TodoCliTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(out.strip(), "1. [ ] a")
         self.assertEqual(self.run_cli("done", "1")[0], 0)
-        _, out, _ = self.run_cli("list")
+        _, out, _ = self.run_cli("list", "--all")
         self.assertEqual(out.strip(), "1. [x] a")
 
     def test_delete(self):
@@ -182,7 +240,7 @@ class TodoCliTest(unittest.TestCase):
             self.run_cli("add", text)
         self.run_cli("done", "3")
         self.assertEqual(self.run_cli("delete", "2")[0], 0)
-        _, out, _ = self.run_cli("list")
+        _, out, _ = self.run_cli("list", "--all")
         self.assertEqual(out.strip(), "1. [ ] 하나\n2. [x] 셋")
         self.assertEqual(self.run_cli("done", "2")[0], 0)
         self.assertEqual(self.run_cli("delete", "2")[1].strip(), "삭제했습니다: 2. 셋")
