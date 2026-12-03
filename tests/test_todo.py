@@ -117,6 +117,13 @@ class TodoCliTest(unittest.TestCase):
         # 보이는 번호 그대로 done, delete 할 수 있다.
         self.assertEqual(self.run_cli("done", "3")[1].strip(), "완료했습니다: 3. 셋")
         self.assertEqual(self.run_cli("delete", "1")[1].strip(), "삭제했습니다: 1. 하나")
+        # 남은 둘, 셋은 모두 완료라 기본 list 에서는 전부 숨겨진다.
+        code, out, _ = self.run_cli("list")
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            out.strip(),
+            "남은 할 일이 없습니다.\n(완료한 할 일 2개 숨김, 전부 보려면 list --all)",
+        )
 
     def test_list_all_done(self):
         self.run_cli("add", "하나")

@@ -79,6 +79,7 @@ def format_todos(todos, show_done=True):
     """목록을 글로 만든다. 번호는 숨김과 상관없이 전체 목록 기준이다.
 
     show_done 이 False 면 완료한 할 일을 숨기고, 숨긴 개수를 끝에 알린다.
+    CLI 의 기본 list 는 show_done=False 로, list --all 은 show_done=True 로 부른다.
     """
     if not todos:
         return "할 일이 없습니다."
