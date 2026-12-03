@@ -5,7 +5,7 @@
     python todo.py list [--all] [--sort due]
     python todo.py done <번호>
     python todo.py delete <번호>
-    python todo.py edit <번호> <새 내용>
+    python todo.py edit <번호> [<새 내용>] [--due YYYY-MM-DD | --no-due]
 
 할 일은 실행한 위치(현재 폴더)의 todos.json 에 저장한다.
 """
@@ -111,17 +111,63 @@ def delete_todo(todos, number):
     return todos.pop(number - 1)
 
 
+def update_todo(todos, number, text=None, due=None, clear_due=False):
+    """number 번 할 일의 내용과 마감일을 바꾼다. 완료 상태는 그대로 둔다.
+
+    text 를 주면 내용을, due(YYYY-MM-DD) 를 주면 마감일을 바꾸고, clear_due 면 마감일을 지운다.
+    실제로 바뀐 것만 {"text": (전, 후), "due": (전, 후)} 로 돌려준다. 마감일이 없으면 None 이다.
+    결과가 지금과 같으면(같은 내용, 같은 마감일, 마감일 없는 항목에 clear_due) ValueError.
+    검사 순서는 번호 → 바꿀 것이 있는지 → 내용 → 날짜 → 바뀌는 것이 있는지이다.
+    모든 값을 먼저 검사한 뒤에 바꾸므로, 오류가 나면 아무것도 바뀌지 않는다.
+    """
+    _check_number(todos, number)
+    if text is None and due is None and not clear_due:
+        raise ValueError("바꿀 내용이나 마감일이 없습니다 (새 내용, --due YYYY-MM-DD, --no-due).")
+    if due is not None and clear_due:
+        raise ValueError("--due 와 --no-due 는 함께 쓸 수 없습니다.")
+    if text is not None:
+        text = _clean_text(text)
+    if due is not None:
+        parse_due(due)
+    item = todos[number - 1]
+    changes = {}
+    if text is not None and text != item["text"]:
+        changes["text"] = (item["text"], text)
+    if due is not None or clear_due:
+        new_due = None if clear_due else due
+        if new_due != item.get("due"):
+            changes["due"] = (item.get("due"), new_due)
+    if not changes:
+        raise ValueError("바뀌는 것이 없습니다.")
+    if "text" in changes:
+        item["text"] = text
+    if "due" in changes:
+        if clear_due:
+            del item["due"]
+        else:
+            item["due"] = due
+    return changes
+
+
 def edit_todo(todos, number, text):
     """number 번 할 일의 내용을 바꾸고 (바꾸기 전, 바꾼 뒤) 내용을 돌려준다.
 
     완료 상태는 그대로 둔다.
     """
-    _check_number(todos, number)
-    text = _clean_text(text)
-    item = todos[number - 1]
-    old_text = item["text"]
-    item["text"] = text
-    return old_text, text
+    return update_todo(todos, number, text=text)["text"]
+
+
+def format_changes(number, item, changes):
+    """update_todo 결과를 '수정했습니다: ...' 한 줄로 만든다."""
+    if "text" in changes:
+        old_text, new_text = changes["text"]
+        line = f"수정했습니다: {number}. {old_text} -> {new_text}"
+    else:
+        line = f"수정했습니다: {number}. {item['text']}"
+    if "due" in changes:
+        old_due, new_due = changes["due"]
+        line += f" (마감 {old_due or '없음'} -> {new_due or '없음'})"
+    return line
 
 
 def _due_key(item):
@@ -195,9 +241,12 @@ def build_parser():
     p_delete = sub.add_parser("delete", help="할 일 삭제")
     p_delete.add_argument("number", type=int, help="삭제할 할 일 번호")
 
-    p_edit = sub.add_parser("edit", help="할 일 내용 수정")
+    p_edit = sub.add_parser("edit", help="할 일 내용, 마감일 수정")
     p_edit.add_argument("number", type=int, help="수정할 할 일 번호")
-    p_edit.add_argument("text", nargs="+", help="새 내용")
+    p_edit.add_argument("text", nargs="*", help="새 내용 (주지 않으면 내용은 그대로)")
+    due_group = p_edit.add_mutually_exclusive_group()
+    due_group.add_argument("--due", metavar="YYYY-MM-DD", help="새 마감일")
+    due_group.add_argument("--no-due", action="store_true", help="마감일 지우기")
     return parser
 
 
@@ -224,9 +273,15 @@ def main(argv=None, today=None):
             save_todos(path, todos)
             print(f"삭제했습니다: {args.number}. {item['text']}")
         elif args.command == "edit":
-            old_text, new_text = edit_todo(todos, args.number, " ".join(args.text))
+            changes = update_todo(
+                todos,
+                args.number,
+                text=" ".join(args.text) if args.text else None,
+                due=args.due,
+                clear_due=args.no_due,
+            )
             save_todos(path, todos)
-            print(f"수정했습니다: {args.number}. {old_text} -> {new_text}")
+            print(format_changes(args.number, todos[args.number - 1], changes))
     except (ValueError, OSError) as e:
         print(f"오류: {e}", file=sys.stderr)
         return 1
