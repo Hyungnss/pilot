@@ -620,6 +620,9 @@ class DueDateTest(unittest.TestCase):
             todo.update_todo(todos, 1, due="2026-12-31", clear_due=True)
         with self.assertRaisesRegex(ValueError, "바꿀 내용이나 마감일이 없습니다"):
             todo.update_todo(todos, 1)
+        with self.assertRaisesRegex(ValueError, r"^바뀌는 것이 없습니다\.$"):
+            todo.update_todo(todos, 1, text="b", clear_due=True)
+        self.assertEqual(todos, [{"text": "b", "done": True}])
 
     def test_edit_due_only(self):
         self.run_cli("add", "보고서", "--due", "2026-12-10")
@@ -685,6 +688,47 @@ class DueDateTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("바꿀 내용이나 마감일이 없습니다", err)
         self.assertEqual(self.read_data(), [{"text": "보고서", "done": False}])
+
+    def test_edit_invalid_number_checked_first(self):
+        # 번호가 틀리면 바꿀 것이 없어도 번호 오류가 먼저 난다.
+        self.run_cli("add", "보고서")
+        code, _, err = self.run_cli("edit", "5")
+        self.assertEqual(code, 1)
+        self.assertIn("5번 할 일이 없습니다", err)
+        self.assertNotIn("바꿀 내용이나 마감일이 없습니다", err)
+        with self.assertRaisesRegex(ValueError, r"^5번 할 일이 없습니다\.$"):
+            todo.update_todo([{"text": "a"}], 5)
+
+    def test_edit_same_result_is_error(self):
+        self.run_cli("add", "체중")
+        self.run_cli("add", "보고서", "--due", "2026-12-31")
+        before = self.read_data()
+        for argv in (
+            ("edit", "1", "--no-due"),  # 마감일 없는 항목에 --no-due
+            ("edit", "1", "체중"),  # 같은 내용
+            ("edit", "1", "  체중 "),  # 앞뒤 공백만 다른 같은 내용
+            ("edit", "2", "--due", "2026-12-31"),  # 같은 마감일
+            ("edit", "2", "보고서", "--due", "2026-12-31"),  # 내용, 마감일 모두 같음
+        ):
+            with self.subTest(argv=argv):
+                code, out, err = self.run_cli(*argv)
+                self.assertEqual(code, 1)
+                self.assertEqual(out, "")
+                self.assertIn("바뀌는 것이 없습니다", err)
+        self.assertEqual(self.read_data(), before)
+
+    def test_edit_shows_only_changed_part(self):
+        # 내용은 같고 마감일만 다르면 마감일만 바뀐 것으로 보여 준다.
+        self.run_cli("add", "보고서", "--due", "2026-12-10")
+        code, out, _ = self.run_cli("edit", "1", "보고서", "--due", "2026-12-31")
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            out.strip(), "수정했습니다: 1. 보고서 (마감 2026-12-10 -> 2026-12-31)"
+        )
+        # 마감일은 같고 내용만 다르면 내용만 보여 준다.
+        code, out, _ = self.run_cli("edit", "1", "최종", "--due", "2026-12-31")
+        self.assertEqual(code, 0)
+        self.assertEqual(out.strip(), "수정했습니다: 1. 보고서 -> 최종")
 
     def test_edit_invalid_due(self):
         self.run_cli("add", "보고서", "--due", "2026-12-10")

@@ -115,30 +115,37 @@ def update_todo(todos, number, text=None, due=None, clear_due=False):
     """number 번 할 일의 내용과 마감일을 바꾼다. 완료 상태는 그대로 둔다.
 
     text 를 주면 내용을, due(YYYY-MM-DD) 를 주면 마감일을 바꾸고, clear_due 면 마감일을 지운다.
-    바뀐 것만 {"text": (전, 후), "due": (전, 후)} 로 돌려준다. 마감일이 없으면 None 이다.
+    실제로 바뀐 것만 {"text": (전, 후), "due": (전, 후)} 로 돌려준다. 마감일이 없으면 None 이다.
+    결과가 지금과 같으면(같은 내용, 같은 마감일, 마감일 없는 항목에 clear_due) ValueError.
+    검사 순서는 번호 → 바꿀 것이 있는지 → 내용 → 날짜 → 바뀌는 것이 있는지이다.
     모든 값을 먼저 검사한 뒤에 바꾸므로, 오류가 나면 아무것도 바뀌지 않는다.
     """
+    _check_number(todos, number)
     if text is None and due is None and not clear_due:
         raise ValueError("바꿀 내용이나 마감일이 없습니다 (새 내용, --due YYYY-MM-DD, --no-due).")
     if due is not None and clear_due:
         raise ValueError("--due 와 --no-due 는 함께 쓸 수 없습니다.")
-    _check_number(todos, number)
     if text is not None:
         text = _clean_text(text)
     if due is not None:
         parse_due(due)
     item = todos[number - 1]
     changes = {}
-    if text is not None:
+    if text is not None and text != item["text"]:
         changes["text"] = (item["text"], text)
-        item["text"] = text
     if due is not None or clear_due:
-        old_due = item.get("due")
+        new_due = None if clear_due else due
+        if new_due != item.get("due"):
+            changes["due"] = (item.get("due"), new_due)
+    if not changes:
+        raise ValueError("바뀌는 것이 없습니다.")
+    if "text" in changes:
+        item["text"] = text
+    if "due" in changes:
         if clear_due:
-            item.pop("due", None)
+            del item["due"]
         else:
             item["due"] = due
-        changes["due"] = (old_due, item.get("due"))
     return changes
 
 
