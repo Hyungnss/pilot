@@ -60,6 +60,9 @@ class TodoLogicTest(unittest.TestCase):
                     todo.edit_todo(todos, n, "b")
         with self.assertRaisesRegex(ValueError, r"^내용이 비어 있습니다\.$"):
             todo.edit_todo(todos, 1, "   ")
+        # 번호와 내용이 둘 다 틀리면 번호 오류가 먼저 난다.
+        with self.assertRaisesRegex(ValueError, r"^5번 할 일이 없습니다\.$"):
+            todo.edit_todo(todos, 5, "   ")
         self.assertEqual(todos, [{"text": "a", "done": False}])
 
     def test_format_empty(self):
@@ -601,6 +604,111 @@ class DueDateTest(unittest.TestCase):
             with self.assertRaises(SystemExit) as cm:
                 todo.main(["list", "--sort", "text"], today=self.TODAY)
         self.assertEqual(cm.exception.code, 2)
+
+    def test_update_todo_logic(self):
+        todos = [{"text": "a", "done": True, "due": "2026-12-01"}]
+        self.assertEqual(
+            todo.update_todo(todos, 1, due="2026-12-31"),
+            {"due": ("2026-12-01", "2026-12-31")},
+        )
+        self.assertEqual(
+            todo.update_todo(todos, 1, text="b", clear_due=True),
+            {"text": ("a", "b"), "due": ("2026-12-31", None)},
+        )
+        self.assertEqual(todos, [{"text": "b", "done": True}])
+        with self.assertRaisesRegex(ValueError, "함께 쓸 수 없습니다"):
+            todo.update_todo(todos, 1, due="2026-12-31", clear_due=True)
+        with self.assertRaisesRegex(ValueError, "바꿀 내용이나 마감일이 없습니다"):
+            todo.update_todo(todos, 1)
+
+    def test_edit_due_only(self):
+        self.run_cli("add", "보고서", "--due", "2026-12-10")
+        self.run_cli("done", "1")
+        code, out, _ = self.run_cli("edit", "1", "--due", "2026-12-31")
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            out.strip(), "수정했습니다: 1. 보고서 (마감 2026-12-10 -> 2026-12-31)"
+        )
+        self.assertEqual(
+            self.read_data(), [{"text": "보고서", "done": True, "due": "2026-12-31"}]
+        )
+
+    def test_edit_add_due_to_item_without_due(self):
+        self.run_cli("add", "보고서")
+        code, out, _ = self.run_cli("edit", "1", "--due", "2026-12-31")
+        self.assertEqual(code, 0)
+        self.assertEqual(out.strip(), "수정했습니다: 1. 보고서 (마감 없음 -> 2026-12-31)")
+
+    def test_edit_text_and_due(self):
+        self.run_cli("add", "보고서", "--due", "2026-12-10")
+        code, out, _ = self.run_cli("edit", "1", "최종", "보고서", "--due", "2026-12-31")
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            out.strip(),
+            "수정했습니다: 1. 보고서 -> 최종 보고서 (마감 2026-12-10 -> 2026-12-31)",
+        )
+        self.assertEqual(
+            self.read_data(),
+            [{"text": "최종 보고서", "done": False, "due": "2026-12-31"}],
+        )
+
+    def test_edit_text_only_keeps_due(self):
+        self.run_cli("add", "보고서", "--due", "2026-12-10")
+        code, out, _ = self.run_cli("edit", "1", "최종")
+        self.assertEqual(code, 0)
+        self.assertEqual(out.strip(), "수정했습니다: 1. 보고서 -> 최종")
+        self.assertEqual(self.read_data()[0]["due"], "2026-12-10")
+
+    def test_edit_no_due(self):
+        self.run_cli("add", "보고서", "--due", "2026-12-10")
+        code, out, _ = self.run_cli("edit", "1", "--no-due")
+        self.assertEqual(code, 0)
+        self.assertEqual(out.strip(), "수정했습니다: 1. 보고서 (마감 2026-12-10 -> 없음)")
+        self.assertEqual(self.read_data(), [{"text": "보고서", "done": False}])
+        _, out, _ = self.run_cli("list")
+        self.assertEqual(out.strip(), "1. [ ] 보고서")
+
+    def test_edit_due_and_no_due_together(self):
+        self.run_cli("add", "보고서", "--due", "2026-12-10")
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            with self.assertRaises(SystemExit) as cm:
+                todo.main(
+                    ["edit", "1", "--due", "2026-12-31", "--no-due"], today=self.TODAY
+                )
+        self.assertEqual(cm.exception.code, 2)
+        self.assertIn("not allowed with argument", err.getvalue())
+        self.assertEqual(self.read_data()[0]["due"], "2026-12-10")
+
+    def test_edit_nothing_to_change(self):
+        self.run_cli("add", "보고서")
+        code, _, err = self.run_cli("edit", "1")
+        self.assertEqual(code, 1)
+        self.assertIn("바꿀 내용이나 마감일이 없습니다", err)
+        self.assertEqual(self.read_data(), [{"text": "보고서", "done": False}])
+
+    def test_edit_invalid_due(self):
+        self.run_cli("add", "보고서", "--due", "2026-12-10")
+        for bad, message in (
+            ("2026-02-30", "없는 날짜입니다: 2026-02-30"),
+            ("2026/12/31", "마감일 형식이 올바르지 않습니다"),
+        ):
+            with self.subTest(due=bad):
+                code, _, err = self.run_cli("edit", "1", "새것", "--due", bad)
+                self.assertEqual(code, 1)
+                self.assertIn(message, err)
+        # 날짜가 틀리면 함께 준 내용도 바뀌지 않는다.
+        self.assertEqual(
+            self.read_data(), [{"text": "보고서", "done": False, "due": "2026-12-10"}]
+        )
+
+    def test_edit_due_invalid_number(self):
+        self.run_cli("add", "보고서")
+        for argv in (("edit", "2", "--due", "2026-12-31"), ("edit", "0", "--no-due")):
+            with self.subTest(argv=argv):
+                code, _, err = self.run_cli(*argv)
+                self.assertEqual(code, 1)
+                self.assertIn(f"{argv[1]}번 할 일이 없습니다", err)
+        self.assertEqual(self.read_data(), [{"text": "보고서", "done": False}])
 
     def test_edit_and_done_keep_due(self):
         self.run_cli("add", "하나", "--due", "2026-12-31")
