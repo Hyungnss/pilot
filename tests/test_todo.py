@@ -375,6 +375,34 @@ class DueDateTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "없는 날짜입니다"):
                     todo.parse_due(bad)
 
+    def test_parse_due_ascii_digits_only(self):
+        # 전각 숫자나 다른 유니코드 숫자는 형식 오류로 본다.
+        for bad in ("２０２６-１２-３１", "2026-１２-31", "٢٠٢٦-١٢-٣١"):
+            with self.subTest(due=bad):
+                with self.assertRaisesRegex(ValueError, "마감일 형식이 올바르지 않습니다"):
+                    todo.parse_due(bad)
+
+    def test_add_due_fullwidth_digits(self):
+        code, _, err = self.run_cli("add", "하나", "--due", "２０２６-１２-３１")
+        self.assertEqual(code, 1)
+        self.assertIn("마감일 형식이 올바르지 않습니다", err)
+        self.assertFalse(Path("todos.json").exists())
+
+    def test_load_fullwidth_due(self):
+        Path("todos.json").write_text(
+            '[{"text": "a", "due": "２０２６-１２-３１"}]', encoding="utf-8"
+        )
+        code, _, err = self.run_cli("list")
+        self.assertEqual(code, 1)
+        self.assertIn("1번 항목의 due", err)
+
+    def test_parse_due_leap_years(self):
+        # 4로 나뉘면 윤년, 100으로 나뉘면 평년, 400으로 나뉘면 윤년.
+        self.assertEqual(todo.parse_due("2028-02-29"), datetime.date(2028, 2, 29))
+        self.assertEqual(todo.parse_due("2000-02-29"), datetime.date(2000, 2, 29))
+        with self.assertRaisesRegex(ValueError, "없는 날짜입니다: 2100-02-29"):
+            todo.parse_due("2100-02-29")
+
     def test_add_with_due(self):
         code, out, _ = self.run_cli("add", "보고서", "제출", "--due", "2026-12-31")
         self.assertEqual(code, 0)

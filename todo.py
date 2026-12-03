@@ -25,7 +25,8 @@ def data_path():
     return Path.cwd() / DATA_FILE
 
 
-_DUE_PATTERN = re.compile(r"\d{4}-\d{2}-\d{2}")
+# \d 는 전각 숫자 같은 유니코드 숫자도 받으므로 ASCII 숫자만 쓴다.
+_DUE_PATTERN = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
 
 def parse_due(text):
@@ -74,11 +75,17 @@ def save_todos(path, todos):
     tmp.replace(path)
 
 
-def add_todo(todos, text, due=None):
-    """할 일을 추가하고 번호를 돌려준다. due 는 YYYY-MM-DD 문자열(선택)."""
+def _clean_text(text):
+    """앞뒤 공백을 없앤 내용을 돌려준다. 비어 있으면 ValueError."""
     text = text.strip()
     if not text:
         raise ValueError("내용이 비어 있습니다.")
+    return text
+
+
+def add_todo(todos, text, due=None):
+    """할 일을 추가하고 번호를 돌려준다. due 는 YYYY-MM-DD 문자열(선택)."""
+    text = _clean_text(text)
     item = {"text": text, "done": False}
     if due is not None:
         parse_due(due)
@@ -110,9 +117,7 @@ def edit_todo(todos, number, text):
     완료 상태는 그대로 둔다.
     """
     _check_number(todos, number)
-    text = text.strip()
-    if not text:
-        raise ValueError("내용이 비어 있습니다.")
+    text = _clean_text(text)
     item = todos[number - 1]
     old_text = item["text"]
     item["text"] = text
@@ -126,6 +131,7 @@ def format_todos(todos, show_done=True, today=None):
     CLI 의 기본 list 는 show_done=False 로, list --all 은 show_done=True 로 부른다.
     마감일이 있으면 함께 보여 주고, 완료하지 않았는데 today 보다 지났으면 지남 표시를 붙인다.
     today 를 주지 않으면 오늘 날짜를 쓴다.
+    due 가 올바르지 않은 항목이 있으면 ValueError 가 날 수 있다 (load_todos 를 거친 목록이면 나지 않음).
     """
     if today is None:
         today = datetime.date.today()
