@@ -498,6 +498,58 @@ class DueDateTest(unittest.TestCase):
                     self.assertEqual(code, 1, argv)
                     self.assertIn("2번 항목의 due", err)
 
+    def texts(self, out):
+        """list 출력에서 할 일 내용 부분만 순서대로 뽑는다."""
+        return [
+            line.split("] ", 1)[1]
+            for line in out.strip().splitlines()
+            if "] " in line
+        ]
+
+    def test_list_sort_due(self):
+        self.run_cli("add", "다음달", "--due", "2027-01-10")
+        self.run_cli("add", "지난것", "--due", "2026-12-01")
+        self.run_cli("add", "이번달", "--due", "2026-12-20")
+        code, out, _ = self.run_cli("list", "--sort", "due")
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            self.texts(out),
+            [
+                "지난것 (마감 2026-12-01, 지남)",
+                "이번달 (마감 2026-12-20)",
+                "다음달 (마감 2027-01-10)",
+            ],
+        )
+
+    def test_list_without_sort_keeps_order(self):
+        self.run_cli("add", "다음달", "--due", "2027-01-10")
+        self.run_cli("add", "지난것", "--due", "2026-12-01")
+        _, out, _ = self.run_cli("list")
+        self.assertEqual(
+            self.texts(out),
+            ["다음달 (마감 2027-01-10)", "지난것 (마감 2026-12-01, 지남)"],
+        )
+
+    def test_list_sort_due_with_all(self):
+        self.run_cli("add", "나중", "--due", "2026-12-30")
+        self.run_cli("add", "먼저", "--due", "2026-12-05")
+        self.run_cli("done", "2")
+        _, out, _ = self.run_cli("list", "--all", "--sort", "due")
+        self.assertEqual(
+            self.texts(out), ["먼저 (마감 2026-12-05)", "나중 (마감 2026-12-30)"]
+        )
+
+    def test_list_sort_due_empty(self):
+        code, out, _ = self.run_cli("list", "--sort", "due")
+        self.assertEqual(code, 0)
+        self.assertEqual(out.strip(), "할 일이 없습니다.")
+
+    def test_list_sort_unknown_key(self):
+        with contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as cm:
+                todo.main(["list", "--sort", "text"], today=self.TODAY)
+        self.assertEqual(cm.exception.code, 2)
+
     def test_edit_and_done_keep_due(self):
         self.run_cli("add", "하나", "--due", "2026-12-31")
         self.run_cli("edit", "1", "일")
