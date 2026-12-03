@@ -4,6 +4,7 @@
     python todo.py add <내용>
     python todo.py list
     python todo.py done <번호>
+    python todo.py delete <번호>
 
 할 일은 실행한 위치(현재 폴더)의 todos.json 에 저장한다.
 """
@@ -64,6 +65,12 @@ def mark_done(todos, number):
     return todos[number - 1]
 
 
+def delete_todo(todos, number):
+    if number < 1 or number > len(todos):
+        raise ValueError(f"{number}번 할 일이 없습니다.")
+    return todos.pop(number - 1)
+
+
 def format_todos(todos):
     if not todos:
         return "할 일이 없습니다."
@@ -85,6 +92,9 @@ def build_parser():
 
     p_done = sub.add_parser("done", help="할 일 완료 표시")
     p_done.add_argument("number", type=int, help="완료할 할 일 번호")
+
+    p_delete = sub.add_parser("delete", help="할 일 삭제")
+    p_delete.add_argument("number", type=int, help="삭제할 할 일 번호")
     return parser
 
 
@@ -103,6 +113,10 @@ def main(argv=None):
             item = mark_done(todos, args.number)
             save_todos(path, todos)
             print(f"완료했습니다: {args.number}. {item['text']}")
+        elif args.command == "delete":
+            item = delete_todo(todos, args.number)
+            save_todos(path, todos)
+            print(f"삭제했습니다: {args.number}. {item['text']}")
     except (ValueError, OSError) as e:
         print(f"오류: {e}", file=sys.stderr)
         return 1

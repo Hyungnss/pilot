@@ -154,6 +154,41 @@ class TodoCliTest(unittest.TestCase):
         _, out, _ = self.run_cli("list")
         self.assertEqual(out.strip(), "1. [x] a")
 
+    def test_delete(self):
+        self.run_cli("add", "하나")
+        self.run_cli("add", "둘")
+        code, out, _ = self.run_cli("delete", "1")
+        self.assertEqual(code, 0)
+        self.assertEqual(out.strip(), "삭제했습니다: 1. 하나")
+        data = json.loads(Path("todos.json").read_text(encoding="utf-8"))
+        self.assertEqual(data, [{"text": "둘", "done": False}])
+
+    def test_delete_renumbers(self):
+        for text in ("하나", "둘", "셋"):
+            self.run_cli("add", text)
+        self.run_cli("done", "3")
+        self.assertEqual(self.run_cli("delete", "2")[0], 0)
+        _, out, _ = self.run_cli("list")
+        self.assertEqual(out.strip(), "1. [ ] 하나\n2. [x] 셋")
+        self.assertEqual(self.run_cli("done", "2")[0], 0)
+        self.assertEqual(self.run_cli("delete", "2")[1].strip(), "삭제했습니다: 2. 셋")
+
+    def test_delete_invalid_number(self):
+        self.run_cli("add", "하나")
+        for n in ("0", "-1", "2"):
+            with self.subTest(number=n):
+                code, _, err = self.run_cli("delete", n)
+                self.assertEqual(code, 1)
+                self.assertIn(f"{n}번 할 일이 없습니다", err)
+        _, out, _ = self.run_cli("list")
+        self.assertEqual(out.strip(), "1. [ ] 하나")
+
+    def test_delete_from_empty(self):
+        code, _, err = self.run_cli("delete", "1")
+        self.assertEqual(code, 1)
+        self.assertIn("1번 할 일이 없습니다", err)
+        self.assertFalse(Path("todos.json").exists())
+
 
 if __name__ == "__main__":
     unittest.main()
