@@ -15,7 +15,10 @@ Python 3.8 이상, 표준 라이브러리만 쓴다. 할 일은 **실행한 위�
 python todo.py add 우유 사기
 python todo.py list
 python todo.py done 1
+python todo.py delete 1
 ```
+
+`delete` 로 지우면 뒤의 항목 번호가 하나씩 앞으로 당겨진다.
 
 ## 테스트
 
