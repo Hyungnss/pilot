@@ -58,16 +58,20 @@ def add_todo(todos, text):
     return len(todos)
 
 
-def mark_done(todos, number):
+def _check_number(todos, number):
+    """list 에 보이는 번호(1부터)가 범위 안인지 확인한다."""
     if number < 1 or number > len(todos):
         raise ValueError(f"{number}번 할 일이 없습니다.")
+
+
+def mark_done(todos, number):
+    _check_number(todos, number)
     todos[number - 1]["done"] = True
     return todos[number - 1]
 
 
 def delete_todo(todos, number):
-    if number < 1 or number > len(todos):
-        raise ValueError(f"{number}번 할 일이 없습니다.")
+    _check_number(todos, number)
     return todos.pop(number - 1)
 
 

@@ -18,7 +18,7 @@ python todo.py done 1
 python todo.py delete 1
 ```
 
-`delete` 로 지우면 뒤의 항목 번호가 하나씩 앞으로 당겨진다.
+`delete` 로 지우면 뒤의 항목 번호가 하나씩 앞으로 당겨진다. 지운 할 일은 되돌릴 수 없다.
 
 ## 테스트
 

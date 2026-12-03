@@ -31,6 +31,20 @@ class TodoLogicTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 todo.mark_done(todos, n)
 
+    def test_delete_todo_returns_item(self):
+        todos = [{"text": "a", "done": False}, {"text": "b", "done": True}]
+        item = todo.delete_todo(todos, 2)
+        self.assertEqual(item, {"text": "b", "done": True})
+        self.assertEqual(todos, [{"text": "a", "done": False}])
+
+    def test_delete_todo_out_of_range(self):
+        todos = [{"text": "a", "done": False}]
+        for n in (0, 2, -1):
+            with self.subTest(number=n):
+                with self.assertRaisesRegex(ValueError, rf"^{n}번 할 일이 없습니다\.$"):
+                    todo.delete_todo(todos, n)
+        self.assertEqual(todos, [{"text": "a", "done": False}])
+
     def test_format_empty(self):
         self.assertEqual(todo.format_todos([]), "할 일이 없습니다.")
 
