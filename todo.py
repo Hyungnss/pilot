@@ -1,0 +1,103 @@
+"""할 일 관리 CLI. 표준 라이브러리만 쓴다.
+
+사용법:
+    python todo.py add <내용>
+    python todo.py list
+    python todo.py done <번호>
+
+할 일은 실행한 위치(현재 폴더)의 todos.json 에 저장한다.
+"""
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+DATA_FILE = "todos.json"
+
+
+def data_path():
+    """현재 작업 폴더의 저장 파일 경로."""
+    return Path.cwd() / DATA_FILE
+
+
+def load_todos(path):
+    if not path.exists():
+        return []
+    with path.open(encoding="utf-8") as f:
+        data = json.load(f)
+    if not isinstance(data, list):
+        raise ValueError(f"{path} 형식이 올바르지 않습니다 (목록이어야 함).")
+    return data
+
+
+def save_todos(path, todos):
+    tmp = path.with_name(path.name + ".tmp")
+    with tmp.open("w", encoding="utf-8") as f:
+        json.dump(todos, f, ensure_ascii=False, indent=2)
+        f.write("\n")
+    tmp.replace(path)
+
+
+def add_todo(todos, text):
+    text = text.strip()
+    if not text:
+        raise ValueError("내용이 비어 있습니다.")
+    todos.append({"text": text, "done": False})
+    return len(todos)
+
+
+def mark_done(todos, number):
+    if number < 1 or number > len(todos):
+        raise ValueError(f"{number}번 할 일이 없습니다.")
+    todos[number - 1]["done"] = True
+    return todos[number - 1]
+
+
+def format_todos(todos):
+    if not todos:
+        return "할 일이 없습니다."
+    lines = []
+    for i, item in enumerate(todos, start=1):
+        mark = "x" if item.get("done") else " "
+        lines.append(f"{i}. [{mark}] {item.get('text', '')}")
+    return "\n".join(lines)
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(prog="todo", description="할 일 관리 CLI")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_add = sub.add_parser("add", help="할 일 추가")
+    p_add.add_argument("text", nargs="+", help="할 일 내용")
+
+    sub.add_parser("list", help="할 일 목록 보기")
+
+    p_done = sub.add_parser("done", help="할 일 완료 표시")
+    p_done.add_argument("number", type=int, help="완료할 할 일 번호")
+    return parser
+
+
+def main(argv=None):
+    args = build_parser().parse_args(argv)
+    path = data_path()
+    try:
+        todos = load_todos(path)
+        if args.command == "add":
+            number = add_todo(todos, " ".join(args.text))
+            save_todos(path, todos)
+            print(f"추가했습니다: {number}. {todos[-1]['text']}")
+        elif args.command == "list":
+            print(format_todos(todos))
+        elif args.command == "done":
+            item = mark_done(todos, args.number)
+            save_todos(path, todos)
+            print(f"완료했습니다: {args.number}. {item['text']}")
+    except (ValueError, json.JSONDecodeError) as e:
+        print(f"오류: {e}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
