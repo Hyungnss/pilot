@@ -125,8 +125,13 @@ def edit_todo(todos, number, text):
 
 
 def _due_key(item):
-    """마감일 정렬 기준. 마감일이 없는 항목은 뒤로 간다."""
-    return item.get("due")
+    """마감일 정렬 기준. 마감일이 없는 항목은 뒤로 간다.
+
+    YYYY-MM-DD 문자열은 글자 순서가 날짜 순서와 같다.
+    sorted 는 안정 정렬이라 마감일이 같거나 없는 항목끼리는 원래 순서를 유지한다.
+    """
+    due = item.get("due")
+    return (due is None, due or "")
 
 
 def format_todos(todos, show_done=True, today=None, sort=None):
@@ -137,17 +142,19 @@ def format_todos(todos, show_done=True, today=None, sort=None):
     마감일이 있으면 함께 보여 주고, 완료하지 않았는데 today 보다 지났으면 지남 표시를 붙인다.
     today 를 주지 않으면 오늘 날짜를 쓴다.
     due 가 올바르지 않은 항목이 있으면 ValueError 가 날 수 있다 (load_todos 를 거친 목록이면 나지 않음).
-    sort 가 "due" 면 마감일이 이른 순서로 보여 준다.
+    sort 가 "due" 면 마감일이 이른 순서로 보여 준다. 정렬해도 번호는 전체 목록 기준이다.
     """
     if today is None:
         today = datetime.date.today()
     if not todos:
         return "할 일이 없습니다."
+    # 정렬 전에 전체 목록 기준 번호를 붙여 두어, 정렬 뒤에도 그 번호로 보여 준다.
+    numbered = list(enumerate(todos, start=1))
     if sort == "due":
-        todos = sorted(todos, key=_due_key)
+        numbered.sort(key=lambda pair: _due_key(pair[1]))
     lines = []
     hidden = 0
-    for i, item in enumerate(todos, start=1):
+    for i, item in numbered:
         if item.get("done") and not show_done:
             hidden += 1
             continue
