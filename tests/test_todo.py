@@ -132,6 +132,28 @@ class TodoCliTest(unittest.TestCase):
         self.assertTrue(Path("todos.json").exists())
         self.assertFalse(Path("todos.json.tmp").exists())
 
+    def test_done_not_bool(self):
+        for value in ('"no"', "1", "null"):
+            with self.subTest(done=value):
+                Path("todos.json").write_text(
+                    '[{"text": "a", "done": false}, {"text": "b", "done": %s}]' % value,
+                    encoding="utf-8",
+                )
+                for argv in (("list",), ("done", "1"), ("add", "x")):
+                    code, _, err = self.run_cli(*argv)
+                    self.assertEqual(code, 1, argv)
+                    self.assertIn("2번 항목의 done", err)
+
+    def test_done_missing_is_not_done(self):
+        # done 이 없으면 미완료로 보고, done 명령으로 완료 처리할 수 있다.
+        Path("todos.json").write_text('[{"text": "a"}]', encoding="utf-8")
+        code, out, _ = self.run_cli("list")
+        self.assertEqual(code, 0)
+        self.assertEqual(out.strip(), "1. [ ] a")
+        self.assertEqual(self.run_cli("done", "1")[0], 0)
+        _, out, _ = self.run_cli("list")
+        self.assertEqual(out.strip(), "1. [x] a")
+
 
 if __name__ == "__main__":
     unittest.main()
