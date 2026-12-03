@@ -33,6 +33,11 @@ def load_todos(path):
             raise ValueError(
                 f"{path} 형식이 올바르지 않습니다 ({i}번 항목에 text 문자열이 없음)."
             )
+        # done 이 없으면 미완료로 본다. 있으면 true/false 만 허용한다.
+        if "done" in item and not isinstance(item["done"], bool):
+            raise ValueError(
+                f"{path} 형식이 올바르지 않습니다 ({i}번 항목의 done 은 true/false 여야 함)."
+            )
     return data
 
 
