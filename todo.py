@@ -2,7 +2,7 @@
 
 사용법:
     python todo.py add <내용> [--due YYYY-MM-DD]
-    python todo.py list [--all] [--sort due]
+    python todo.py list [--all] [--sort due] [--search <낱말>]
     python todo.py done <번호>
     python todo.py delete <번호>
     python todo.py edit <번호> [<새 내용>] [--due YYYY-MM-DD | --no-due]
@@ -180,7 +180,7 @@ def _due_key(item):
     return (due is None, due or "")
 
 
-def format_todos(todos, show_done=True, today=None, sort=None):
+def format_todos(todos, show_done=True, today=None, sort=None, search=None):
     """목록을 글로 만든다. 번호는 숨김과 상관없이 전체 목록 기준이다.
 
     show_done 이 False 면 완료한 할 일을 숨기고, 숨긴 개수를 끝에 알린다.
@@ -189,13 +189,28 @@ def format_todos(todos, show_done=True, today=None, sort=None):
     today 를 주지 않으면 오늘 날짜를 쓴다.
     due 가 올바르지 않은 항목이 있으면 ValueError 가 날 수 있다 (load_todos 를 거친 목록이면 나지 않음).
     sort 가 "due" 면 마감일이 이른 순서로 보여 준다. 정렬해도 번호는 전체 목록 기준이다.
+    search 를 주면 내용에 그 낱말이 들어간 할 일만 보여 준다 (대소문자 구분 없음).
+    숨긴 개수도 찾은 할 일 가운데에서 센다. 검색어가 비어 있으면 ValueError.
     """
+    if search is not None:
+        search = search.strip()
+        if not search:
+            raise ValueError("검색어가 비어 있습니다.")
     if today is None:
         today = datetime.date.today()
     if not todos:
         return "할 일이 없습니다."
     # 정렬 전에 전체 목록 기준 번호를 붙여 두어, 정렬 뒤에도 그 번호로 보여 준다.
     numbered = list(enumerate(todos, start=1))
+    if search is not None:
+        needle = search.casefold()
+        numbered = [
+            (i, item)
+            for i, item in numbered
+            if needle in item.get("text", "").casefold()
+        ]
+        if not numbered:
+            return f'검색 "{search}": 맞는 할 일이 없습니다.'
     if sort == "due":
         numbered.sort(key=lambda pair: _due_key(pair[1]))
     lines = []
@@ -214,7 +229,10 @@ def format_todos(todos, show_done=True, today=None, sort=None):
         lines.append(line)
     if hidden:
         if not lines:
-            lines.append("남은 할 일이 없습니다.")
+            if search is None:
+                lines.append("남은 할 일이 없습니다.")
+            else:
+                lines.append(f'검색 "{search}": 맞는 남은 할 일이 없습니다.')
         lines.append(f"(완료한 할 일 {hidden}개 숨김, 전부 보려면 list --all)")
     return "\n".join(lines)
 
@@ -233,6 +251,9 @@ def build_parser():
     )
     p_list.add_argument(
         "--sort", choices=["due"], help="정렬 기준 (due: 마감일 이른 순)"
+    )
+    p_list.add_argument(
+        "--search", metavar="낱말", help="내용에 이 낱말이 들어간 할 일만 보기"
     )
 
     p_done = sub.add_parser("done", help="할 일 완료 표시")
@@ -262,7 +283,13 @@ def main(argv=None, today=None):
             print(f"추가했습니다: {number}. {todos[-1]['text']}")
         elif args.command == "list":
             print(
-                format_todos(todos, show_done=args.all, today=today, sort=args.sort)
+                format_todos(
+                    todos,
+                    show_done=args.all,
+                    today=today,
+                    sort=args.sort,
+                    search=args.search,
+                )
             )
         elif args.command == "done":
             item = mark_done(todos, args.number)
