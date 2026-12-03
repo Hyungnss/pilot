@@ -28,6 +28,11 @@ def load_todos(path):
         data = json.load(f)
     if not isinstance(data, list):
         raise ValueError(f"{path} 형식이 올바르지 않습니다 (목록이어야 함).")
+    for i, item in enumerate(data, start=1):
+        if not isinstance(item, dict) or not isinstance(item.get("text"), str):
+            raise ValueError(
+                f"{path} 형식이 올바르지 않습니다 ({i}번 항목에 text 문자열이 없음)."
+            )
     return data
 
 
@@ -93,7 +98,7 @@ def main(argv=None):
             item = mark_done(todos, args.number)
             save_todos(path, todos)
             print(f"완료했습니다: {args.number}. {item['text']}")
-    except (ValueError, json.JSONDecodeError) as e:
+    except (ValueError, OSError) as e:
         print(f"오류: {e}", file=sys.stderr)
         return 1
     return 0

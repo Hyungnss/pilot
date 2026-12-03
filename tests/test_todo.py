@@ -87,6 +87,51 @@ class TodoCliTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("오류", err)
 
+    def test_not_a_list(self):
+        Path("todos.json").write_text("{}", encoding="utf-8")
+        code, _, err = self.run_cli("list")
+        self.assertEqual(code, 1)
+        self.assertIn("형식이 올바르지 않습니다", err)
+
+    def test_items_not_dict(self):
+        Path("todos.json").write_text("[1, 2]", encoding="utf-8")
+        for argv in (("list",), ("done", "1"), ("add", "x")):
+            code, _, err = self.run_cli(*argv)
+            self.assertEqual(code, 1, argv)
+            self.assertIn("형식이 올바르지 않습니다", err)
+
+    def test_item_text_not_str(self):
+        Path("todos.json").write_text('[{"text": 1, "done": false}]', encoding="utf-8")
+        code, _, err = self.run_cli("list")
+        self.assertEqual(code, 1)
+        self.assertIn("형식이 올바르지 않습니다", err)
+
+    def test_os_error(self):
+        Path("todos.json").mkdir()
+        code, _, err = self.run_cli("list")
+        self.assertEqual(code, 1)
+        self.assertIn("오류", err)
+
+    def test_add_empty_text(self):
+        code, _, err = self.run_cli("add", "  ")
+        self.assertEqual(code, 1)
+        self.assertIn("내용이 비어 있습니다", err)
+        self.assertFalse(Path("todos.json").exists())
+
+    def test_done_already_done(self):
+        # 이미 완료한 항목에 done 을 다시 해도 오류 없이 완료 상태를 유지한다.
+        self.run_cli("add", "하나")
+        self.assertEqual(self.run_cli("done", "1")[0], 0)
+        self.assertEqual(self.run_cli("done", "1")[0], 0)
+        _, out, _ = self.run_cli("list")
+        self.assertEqual(out.strip(), "1. [x] 하나")
+
+    def test_no_tmp_left_after_save(self):
+        self.run_cli("add", "하나")
+        self.run_cli("done", "1")
+        self.assertTrue(Path("todos.json").exists())
+        self.assertFalse(Path("todos.json.tmp").exists())
+
 
 if __name__ == "__main__":
     unittest.main()
