@@ -46,6 +46,21 @@ class TodoLogicTest(unittest.TestCase):
                     todo.delete_todo(todos, n)
         self.assertEqual(todos, [{"text": "a", "done": False}])
 
+    def test_edit_todo(self):
+        todos = [{"text": "a", "done": True}]
+        self.assertEqual(todo.edit_todo(todos, 1, "  b "), ("a", "b"))
+        self.assertEqual(todos, [{"text": "b", "done": True}])
+
+    def test_edit_todo_errors(self):
+        todos = [{"text": "a", "done": False}]
+        for n in (0, 2, -1):
+            with self.subTest(number=n):
+                with self.assertRaisesRegex(ValueError, rf"^{n}번 할 일이 없습니다\.$"):
+                    todo.edit_todo(todos, n, "b")
+        with self.assertRaisesRegex(ValueError, r"^내용이 비어 있습니다\.$"):
+            todo.edit_todo(todos, 1, "   ")
+        self.assertEqual(todos, [{"text": "a", "done": False}])
+
     def test_format_empty(self):
         self.assertEqual(todo.format_todos([]), "할 일이 없습니다.")
 
@@ -267,6 +282,63 @@ class TodoCliTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("1번 할 일이 없습니다", err)
         self.assertFalse(Path("todos.json").exists())
+
+    def test_edit(self):
+        self.run_cli("add", "우유", "사기")
+        self.run_cli("add", "운동")
+        code, out, _ = self.run_cli("edit", "1", "두유", "사기")
+        self.assertEqual(code, 0)
+        self.assertEqual(out.strip(), "수정했습니다: 1. 우유 사기 -> 두유 사기")
+        data = json.loads(Path("todos.json").read_text(encoding="utf-8"))
+        self.assertEqual(
+            data,
+            [{"text": "두유 사기", "done": False}, {"text": "운동", "done": False}],
+        )
+
+    def test_edit_keeps_done(self):
+        self.run_cli("add", "하나")
+        self.run_cli("add", "둘")
+        self.run_cli("done", "1")
+        self.assertEqual(self.run_cli("edit", "1", "일")[0], 0)
+        self.assertEqual(self.run_cli("edit", "2", "이")[0], 0)
+        _, out, _ = self.run_cli("list", "--all")
+        self.assertEqual(out.strip(), "1. [x] 일\n2. [ ] 이")
+
+    def test_edit_invalid_number(self):
+        self.run_cli("add", "하나")
+        for n in ("0", "-1", "2"):
+            with self.subTest(number=n):
+                code, _, err = self.run_cli("edit", n, "새것")
+                self.assertEqual(code, 1)
+                self.assertIn(f"{n}번 할 일이 없습니다", err)
+        code, _, err = self.run_cli("edit", "1", "새것")
+        self.assertEqual(code, 0)
+        Path("todos.json").unlink()
+        code, _, err = self.run_cli("edit", "1", "새것")
+        self.assertEqual(code, 1)
+        self.assertIn("1번 할 일이 없습니다", err)
+        self.assertFalse(Path("todos.json").exists())
+
+    def test_edit_empty_text(self):
+        self.run_cli("add", "하나")
+        code, _, err = self.run_cli("edit", "1", "  ")
+        self.assertEqual(code, 1)
+        self.assertIn("내용이 비어 있습니다", err)
+        _, out, _ = self.run_cli("list")
+        self.assertEqual(out.strip(), "1. [ ] 하나")
+
+    def test_edit_hidden_done_item(self):
+        # 기본 list 에서 숨겨진 완료 항목도 전체 목록 번호로 수정된다.
+        for text in ("하나", "둘", "셋"):
+            self.run_cli("add", text)
+        self.run_cli("done", "2")
+        _, out, _ = self.run_cli("list")
+        self.assertNotIn("둘", out)
+        code, out, _ = self.run_cli("edit", "2", "이")
+        self.assertEqual(code, 0)
+        self.assertEqual(out.strip(), "수정했습니다: 2. 둘 -> 이")
+        _, out, _ = self.run_cli("list", "--all")
+        self.assertEqual(out.strip(), "1. [ ] 하나\n2. [x] 이\n3. [ ] 셋")
 
 
 if __name__ == "__main__":

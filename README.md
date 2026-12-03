@@ -17,9 +17,12 @@ python todo.py list
 python todo.py list --all
 python todo.py done 1
 python todo.py delete 1
+python todo.py edit 1 두유 사기
 ```
 
-`list` 는 완료하지 않은 할 일만 보여 주고, 숨긴 완료 개수를 끝에 알려 준다. `list --all` 은 완료한 할 일까지 전부 보여 준다. 번호는 숨김과 상관없이 전체 목록 기준이라, 보이는 번호 그대로 `done`, `delete` 에 쓸 수 있다.
+`list` 는 완료하지 않은 할 일만 보여 주고, 숨긴 완료 개수를 끝에 알려 준다. `list --all` 은 완료한 할 일까지 전부 보여 준다. 번호는 숨김과 상관없이 전체 목록 기준이라, 보이는 번호 그대로 `done`, `delete`, `edit` 에 쓸 수 있다.
+
+`edit` 는 내용만 바꾸고 완료 상태는 그대로 둔다. 바꾸기 전과 후를 `수정했습니다: 1. 우유 사기 -> 두유 사기` 처럼 보여 준다.
 
 `delete` 로 지우면 뒤의 항목 번호가 하나씩 앞으로 당겨진다. 지운 할 일은 되돌릴 수 없다.
 

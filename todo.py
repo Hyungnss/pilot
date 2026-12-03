@@ -5,6 +5,7 @@
     python todo.py list [--all]
     python todo.py done <번호>
     python todo.py delete <번호>
+    python todo.py edit <번호> <새 내용>
 
 할 일은 실행한 위치(현재 폴더)의 todos.json 에 저장한다.
 """
@@ -75,6 +76,21 @@ def delete_todo(todos, number):
     return todos.pop(number - 1)
 
 
+def edit_todo(todos, number, text):
+    """number 번 할 일의 내용을 바꾸고 (바꾸기 전, 바꾼 뒤) 내용을 돌려준다.
+
+    완료 상태는 그대로 둔다.
+    """
+    _check_number(todos, number)
+    text = text.strip()
+    if not text:
+        raise ValueError("내용이 비어 있습니다.")
+    item = todos[number - 1]
+    old_text = item["text"]
+    item["text"] = text
+    return old_text, text
+
+
 def format_todos(todos, show_done=True):
     """목록을 글로 만든다. 번호는 숨김과 상관없이 전체 목록 기준이다.
 
@@ -115,6 +131,10 @@ def build_parser():
 
     p_delete = sub.add_parser("delete", help="할 일 삭제")
     p_delete.add_argument("number", type=int, help="삭제할 할 일 번호")
+
+    p_edit = sub.add_parser("edit", help="할 일 내용 수정")
+    p_edit.add_argument("number", type=int, help="수정할 할 일 번호")
+    p_edit.add_argument("text", nargs="+", help="새 내용")
     return parser
 
 
@@ -137,6 +157,10 @@ def main(argv=None):
             item = delete_todo(todos, args.number)
             save_todos(path, todos)
             print(f"삭제했습니다: {args.number}. {item['text']}")
+        elif args.command == "edit":
+            old_text, new_text = edit_todo(todos, args.number, " ".join(args.text))
+            save_todos(path, todos)
+            print(f"수정했습니다: {args.number}. {old_text} -> {new_text}")
     except (ValueError, OSError) as e:
         print(f"오류: {e}", file=sys.stderr)
         return 1
