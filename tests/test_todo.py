@@ -1,4 +1,5 @@
 import contextlib
+import datetime
 import io
 import json
 import os
@@ -311,9 +312,10 @@ class TodoCliTest(unittest.TestCase):
                 code, _, err = self.run_cli("edit", n, "새것")
                 self.assertEqual(code, 1)
                 self.assertIn(f"{n}번 할 일이 없습니다", err)
-        code, _, err = self.run_cli("edit", "1", "새것")
-        self.assertEqual(code, 0)
-        Path("todos.json").unlink()
+        _, out, _ = self.run_cli("list")
+        self.assertEqual(out.strip(), "1. [ ] 하나")
+
+    def test_edit_from_empty(self):
         code, _, err = self.run_cli("edit", "1", "새것")
         self.assertEqual(code, 1)
         self.assertIn("1번 할 일이 없습니다", err)
@@ -339,6 +341,142 @@ class TodoCliTest(unittest.TestCase):
         self.assertEqual(out.strip(), "수정했습니다: 2. 둘 -> 이")
         _, out, _ = self.run_cli("list", "--all")
         self.assertEqual(out.strip(), "1. [ ] 하나\n2. [x] 이\n3. [ ] 셋")
+
+
+class DueDateTest(unittest.TestCase):
+    TODAY = datetime.date(2026, 12, 3)
+
+    def setUp(self):
+        self._old_cwd = os.getcwd()
+        self._tmp = tempfile.TemporaryDirectory()
+        os.chdir(self._tmp.name)
+
+    def tearDown(self):
+        os.chdir(self._old_cwd)
+        self._tmp.cleanup()
+
+    def run_cli(self, *argv):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = todo.main(list(argv), today=self.TODAY)
+        return code, out.getvalue(), err.getvalue()
+
+    def read_data(self):
+        return json.loads(Path("todos.json").read_text(encoding="utf-8"))
+
+    def test_parse_due(self):
+        self.assertEqual(todo.parse_due("2026-02-28"), datetime.date(2026, 2, 28))
+        for bad in ("2026-2-28", "20260228", "2026/02/28", "내일", "", "2026-02-28 "):
+            with self.subTest(due=bad):
+                with self.assertRaisesRegex(ValueError, "마감일 형식이 올바르지 않습니다"):
+                    todo.parse_due(bad)
+        for bad in ("2026-02-30", "2026-13-01", "2025-02-29"):
+            with self.subTest(due=bad):
+                with self.assertRaisesRegex(ValueError, "없는 날짜입니다"):
+                    todo.parse_due(bad)
+
+    def test_add_with_due(self):
+        code, out, _ = self.run_cli("add", "보고서", "제출", "--due", "2026-12-31")
+        self.assertEqual(code, 0)
+        self.assertEqual(out.strip(), "추가했습니다: 1. 보고서 제출")
+        self.assertEqual(
+            self.read_data(),
+            [{"text": "보고서 제출", "done": False, "due": "2026-12-31"}],
+        )
+        _, out, _ = self.run_cli("list")
+        self.assertEqual(out.strip(), "1. [ ] 보고서 제출 (마감 2026-12-31)")
+
+    def test_add_without_due_has_no_due_key(self):
+        self.run_cli("add", "하나")
+        self.assertEqual(self.read_data(), [{"text": "하나", "done": False}])
+
+    def test_add_due_bad_format(self):
+        code, _, err = self.run_cli("add", "하나", "--due", "2026/12/31")
+        self.assertEqual(code, 1)
+        self.assertIn("마감일 형식이 올바르지 않습니다", err)
+        self.assertFalse(Path("todos.json").exists())
+
+    def test_add_due_nonexistent_date(self):
+        code, _, err = self.run_cli("add", "하나", "--due", "2026-02-30")
+        self.assertEqual(code, 1)
+        self.assertIn("없는 날짜입니다: 2026-02-30", err)
+        self.assertFalse(Path("todos.json").exists())
+
+    def test_list_overdue(self):
+        self.run_cli("add", "지난것", "--due", "2026-12-02")
+        self.run_cli("add", "오늘", "--due", "2026-12-03")
+        self.run_cli("add", "내일", "--due", "2026-12-04")
+        self.run_cli("add", "마감없음")
+        _, out, _ = self.run_cli("list")
+        self.assertEqual(
+            out.strip(),
+            "1. [ ] 지난것 (마감 2026-12-02, 지남)\n"
+            "2. [ ] 오늘 (마감 2026-12-03)\n"
+            "3. [ ] 내일 (마감 2026-12-04)\n"
+            "4. [ ] 마감없음",
+        )
+
+    def test_list_due_today_not_overdue(self):
+        self.run_cli("add", "오늘", "--due", "2026-12-03")
+        _, out, _ = self.run_cli("list")
+        self.assertEqual(out.strip(), "1. [ ] 오늘 (마감 2026-12-03)")
+
+    def test_done_item_not_overdue(self):
+        self.run_cli("add", "지난것", "--due", "2026-11-01")
+        self.run_cli("done", "1")
+        _, out, _ = self.run_cli("list", "--all")
+        self.assertEqual(out.strip(), "1. [x] 지난것 (마감 2026-11-01)")
+
+    def test_today_injection(self):
+        todos = [{"text": "a", "done": False, "due": "2026-12-03"}]
+        self.assertEqual(
+            todo.format_todos(todos, today=datetime.date(2026, 12, 3)),
+            "1. [ ] a (마감 2026-12-03)",
+        )
+        self.assertEqual(
+            todo.format_todos(todos, today=datetime.date(2026, 12, 4)),
+            "1. [ ] a (마감 2026-12-03, 지남)",
+        )
+
+    def test_old_items_without_due(self):
+        # due 가 없는 기존 저장 파일도 그대로 동작한다.
+        Path("todos.json").write_text(
+            '[{"text": "a", "done": false}, {"text": "b"}]', encoding="utf-8"
+        )
+        code, out, _ = self.run_cli("list")
+        self.assertEqual(code, 0)
+        self.assertEqual(out.strip(), "1. [ ] a\n2. [ ] b")
+        self.assertEqual(self.run_cli("done", "1")[0], 0)
+        self.assertEqual(self.run_cli("edit", "2", "비")[0], 0)
+        self.assertEqual(self.run_cli("add", "c", "--due", "2026-12-10")[0], 0)
+        self.assertEqual(
+            self.read_data(),
+            [
+                {"text": "a", "done": True},
+                {"text": "비"},
+                {"text": "c", "done": False, "due": "2026-12-10"},
+            ],
+        )
+
+    def test_load_invalid_due(self):
+        for value in ('"2026-02-30"', '"2026/12/31"', '"내일"', "20261231", "null"):
+            with self.subTest(due=value):
+                Path("todos.json").write_text(
+                    '[{"text": "a", "done": false}, {"text": "b", "due": %s}]' % value,
+                    encoding="utf-8",
+                )
+                for argv in (("list",), ("done", "1"), ("add", "x")):
+                    code, _, err = self.run_cli(*argv)
+                    self.assertEqual(code, 1, argv)
+                    self.assertIn("2번 항목의 due", err)
+
+    def test_edit_and_done_keep_due(self):
+        self.run_cli("add", "하나", "--due", "2026-12-31")
+        self.run_cli("edit", "1", "일")
+        self.run_cli("done", "1")
+        self.assertEqual(
+            self.read_data(), [{"text": "일", "done": True, "due": "2026-12-31"}]
+        )
 
 
 if __name__ == "__main__":

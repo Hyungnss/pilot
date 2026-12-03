@@ -1,7 +1,7 @@
 """할 일 관리 CLI. 표준 라이브러리만 쓴다.
 
 사용법:
-    python todo.py add <내용>
+    python todo.py add <내용> [--due YYYY-MM-DD]
     python todo.py list [--all]
     python todo.py done <번호>
     python todo.py delete <번호>
@@ -11,7 +11,9 @@
 """
 
 import argparse
+import datetime
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -21,6 +23,19 @@ DATA_FILE = "todos.json"
 def data_path():
     """현재 작업 폴더의 저장 파일 경로."""
     return Path.cwd() / DATA_FILE
+
+
+_DUE_PATTERN = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+def parse_due(text):
+    """YYYY-MM-DD 문자열을 date 로 바꾼다. 형식이 틀리거나 없는 날짜면 ValueError."""
+    if not isinstance(text, str) or not _DUE_PATTERN.fullmatch(text):
+        raise ValueError(f"마감일 형식이 올바르지 않습니다: {text} (YYYY-MM-DD)")
+    try:
+        return datetime.date.fromisoformat(text)
+    except ValueError:
+        raise ValueError(f"없는 날짜입니다: {text}") from None
 
 
 def load_todos(path):
@@ -40,6 +55,14 @@ def load_todos(path):
             raise ValueError(
                 f"{path} 형식이 올바르지 않습니다 ({i}번 항목의 done 은 true/false 여야 함)."
             )
+        # due 는 없어도 된다. 있으면 올바른 YYYY-MM-DD 날짜 문자열이어야 한다.
+        if "due" in item:
+            try:
+                parse_due(item["due"])
+            except ValueError:
+                raise ValueError(
+                    f"{path} 형식이 올바르지 않습니다 ({i}번 항목의 due 는 YYYY-MM-DD 날짜여야 함)."
+                ) from None
     return data
 
 
@@ -51,11 +74,16 @@ def save_todos(path, todos):
     tmp.replace(path)
 
 
-def add_todo(todos, text):
+def add_todo(todos, text, due=None):
+    """할 일을 추가하고 번호를 돌려준다. due 는 YYYY-MM-DD 문자열(선택)."""
     text = text.strip()
     if not text:
         raise ValueError("내용이 비어 있습니다.")
-    todos.append({"text": text, "done": False})
+    item = {"text": text, "done": False}
+    if due is not None:
+        parse_due(due)
+        item["due"] = due
+    todos.append(item)
     return len(todos)
 
 
@@ -91,12 +119,16 @@ def edit_todo(todos, number, text):
     return old_text, text
 
 
-def format_todos(todos, show_done=True):
+def format_todos(todos, show_done=True, today=None):
     """목록을 글로 만든다. 번호는 숨김과 상관없이 전체 목록 기준이다.
 
     show_done 이 False 면 완료한 할 일을 숨기고, 숨긴 개수를 끝에 알린다.
     CLI 의 기본 list 는 show_done=False 로, list --all 은 show_done=True 로 부른다.
+    마감일이 있으면 함께 보여 주고, 완료하지 않았는데 today 보다 지났으면 지남 표시를 붙인다.
+    today 를 주지 않으면 오늘 날짜를 쓴다.
     """
+    if today is None:
+        today = datetime.date.today()
     if not todos:
         return "할 일이 없습니다."
     lines = []
@@ -106,7 +138,13 @@ def format_todos(todos, show_done=True):
             hidden += 1
             continue
         mark = "x" if item.get("done") else " "
-        lines.append(f"{i}. [{mark}] {item.get('text', '')}")
+        line = f"{i}. [{mark}] {item.get('text', '')}"
+        if "due" in item:
+            if not item.get("done") and parse_due(item["due"]) < today:
+                line += f" (마감 {item['due']}, 지남)"
+            else:
+                line += f" (마감 {item['due']})"
+        lines.append(line)
     if hidden:
         if not lines:
             lines.append("남은 할 일이 없습니다.")
@@ -120,6 +158,7 @@ def build_parser():
 
     p_add = sub.add_parser("add", help="할 일 추가")
     p_add.add_argument("text", nargs="+", help="할 일 내용")
+    p_add.add_argument("--due", metavar="YYYY-MM-DD", help="마감일 (선택)")
 
     p_list = sub.add_parser("list", help="할 일 목록 보기 (기본: 완료한 할 일 숨김)")
     p_list.add_argument(
@@ -138,17 +177,18 @@ def build_parser():
     return parser
 
 
-def main(argv=None):
+def main(argv=None, today=None):
+    """CLI 진입점. today 는 list 의 지남 판단에 쓰는 오늘 날짜(테스트용, 기본은 실제 오늘)."""
     args = build_parser().parse_args(argv)
     path = data_path()
     try:
         todos = load_todos(path)
         if args.command == "add":
-            number = add_todo(todos, " ".join(args.text))
+            number = add_todo(todos, " ".join(args.text), due=args.due)
             save_todos(path, todos)
             print(f"추가했습니다: {number}. {todos[-1]['text']}")
         elif args.command == "list":
-            print(format_todos(todos, show_done=args.all))
+            print(format_todos(todos, show_done=args.all, today=today))
         elif args.command == "done":
             item = mark_done(todos, args.number)
             save_todos(path, todos)
