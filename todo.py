@@ -2,7 +2,7 @@
 
 사용법:
     python todo.py add <내용>
-    python todo.py list
+    python todo.py list [--all]
     python todo.py done <번호>
     python todo.py delete <번호>
 
@@ -75,13 +75,25 @@ def delete_todo(todos, number):
     return todos.pop(number - 1)
 
 
-def format_todos(todos):
+def format_todos(todos, show_done=True):
+    """목록을 글로 만든다. 번호는 숨김과 상관없이 전체 목록 기준이다.
+
+    show_done 이 False 면 완료한 할 일을 숨기고, 숨긴 개수를 끝에 알린다.
+    """
     if not todos:
         return "할 일이 없습니다."
     lines = []
+    hidden = 0
     for i, item in enumerate(todos, start=1):
+        if item.get("done") and not show_done:
+            hidden += 1
+            continue
         mark = "x" if item.get("done") else " "
         lines.append(f"{i}. [{mark}] {item.get('text', '')}")
+    if hidden:
+        if not lines:
+            lines.append("남은 할 일이 없습니다.")
+        lines.append(f"(완료한 할 일 {hidden}개 숨김, 전부 보려면 list --all)")
     return "\n".join(lines)
 
 
@@ -92,7 +104,10 @@ def build_parser():
     p_add = sub.add_parser("add", help="할 일 추가")
     p_add.add_argument("text", nargs="+", help="할 일 내용")
 
-    sub.add_parser("list", help="할 일 목록 보기")
+    p_list = sub.add_parser("list", help="할 일 목록 보기 (기본: 완료한 할 일 숨김)")
+    p_list.add_argument(
+        "--all", action="store_true", help="완료한 할 일까지 전부 보기"
+    )
 
     p_done = sub.add_parser("done", help="할 일 완료 표시")
     p_done.add_argument("number", type=int, help="완료할 할 일 번호")
@@ -112,7 +127,7 @@ def main(argv=None):
             save_todos(path, todos)
             print(f"추가했습니다: {number}. {todos[-1]['text']}")
         elif args.command == "list":
-            print(format_todos(todos))
+            print(format_todos(todos, show_done=args.all))
         elif args.command == "done":
             item = mark_done(todos, args.number)
             save_todos(path, todos)
