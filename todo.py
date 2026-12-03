@@ -2,7 +2,7 @@
 
 사용법:
     python todo.py add <내용> [--due YYYY-MM-DD]
-    python todo.py list [--all]
+    python todo.py list [--all] [--sort due]
     python todo.py done <번호>
     python todo.py delete <번호>
     python todo.py edit <번호> <새 내용>
@@ -124,7 +124,17 @@ def edit_todo(todos, number, text):
     return old_text, text
 
 
-def format_todos(todos, show_done=True, today=None):
+def _due_key(item):
+    """마감일 정렬 기준. 마감일이 없는 항목은 뒤로 간다.
+
+    YYYY-MM-DD 문자열은 글자 순서가 날짜 순서와 같다.
+    sorted 는 안정 정렬이라 마감일이 같거나 없는 항목끼리는 원래 순서를 유지한다.
+    """
+    due = item.get("due")
+    return (due is None, due or "")
+
+
+def format_todos(todos, show_done=True, today=None, sort=None):
     """목록을 글로 만든다. 번호는 숨김과 상관없이 전체 목록 기준이다.
 
     show_done 이 False 면 완료한 할 일을 숨기고, 숨긴 개수를 끝에 알린다.
@@ -132,14 +142,19 @@ def format_todos(todos, show_done=True, today=None):
     마감일이 있으면 함께 보여 주고, 완료하지 않았는데 today 보다 지났으면 지남 표시를 붙인다.
     today 를 주지 않으면 오늘 날짜를 쓴다.
     due 가 올바르지 않은 항목이 있으면 ValueError 가 날 수 있다 (load_todos 를 거친 목록이면 나지 않음).
+    sort 가 "due" 면 마감일이 이른 순서로 보여 준다. 정렬해도 번호는 전체 목록 기준이다.
     """
     if today is None:
         today = datetime.date.today()
     if not todos:
         return "할 일이 없습니다."
+    # 정렬 전에 전체 목록 기준 번호를 붙여 두어, 정렬 뒤에도 그 번호로 보여 준다.
+    numbered = list(enumerate(todos, start=1))
+    if sort == "due":
+        numbered.sort(key=lambda pair: _due_key(pair[1]))
     lines = []
     hidden = 0
-    for i, item in enumerate(todos, start=1):
+    for i, item in numbered:
         if item.get("done") and not show_done:
             hidden += 1
             continue
@@ -170,6 +185,9 @@ def build_parser():
     p_list.add_argument(
         "--all", action="store_true", help="완료한 할 일까지 전부 보기"
     )
+    p_list.add_argument(
+        "--sort", choices=["due"], help="정렬 기준 (due: 마감일 이른 순)"
+    )
 
     p_done = sub.add_parser("done", help="할 일 완료 표시")
     p_done.add_argument("number", type=int, help="완료할 할 일 번호")
@@ -194,7 +212,9 @@ def main(argv=None, today=None):
             save_todos(path, todos)
             print(f"추가했습니다: {number}. {todos[-1]['text']}")
         elif args.command == "list":
-            print(format_todos(todos, show_done=args.all, today=today))
+            print(
+                format_todos(todos, show_done=args.all, today=today, sort=args.sort)
+            )
         elif args.command == "done":
             item = mark_done(todos, args.number)
             save_todos(path, todos)

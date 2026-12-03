@@ -16,12 +16,15 @@ python todo.py add 우유 사기
 python todo.py add 보고서 제출 --due 2026-12-31
 python todo.py list
 python todo.py list --all
+python todo.py list --sort due
 python todo.py done 1
 python todo.py delete 1
 python todo.py edit 1 두유 사기
 ```
 
 `list` 는 완료하지 않은 할 일만 보여 주고, 숨긴 완료 개수를 끝에 알려 준다. `list --all` 은 완료한 할 일까지 전부 보여 준다. 번호는 숨김과 상관없이 전체 목록 기준이라, 보이는 번호 그대로 `done`, `delete`, `edit` 에 쓸 수 있다.
+
+`list --sort due` 는 마감일이 이른 순서로 보여 주고, 마감일이 없는 할 일은 맨 뒤에 둔다. `--all` 과 함께 쓸 수 있다. 번호는 정렬과 상관없이 전체 목록 기준이라, 보이는 번호 그대로 `done`, `delete`, `edit` 에 쓸 수 있다. `--sort` 는 `due` 만 받으며, 다른 값을 주면 `invalid choice` 사용법 오류(종료 코드 2)로 끝난다.
 
 `--due YYYY-MM-DD` 로 마감일을 붙일 수 있다(선택). 형식이 틀리거나 없는 날짜(예: `2026-02-30`)는 오류로 끝난다. `list` 는 마감일을 `1. [ ] 보고서 제출 (마감 2026-12-31)` 처럼 함께 보여 주고, 완료하지 않았는데 마감일이 오늘보다 지났으면 `(마감 2026-12-01, 지남)` 으로 표시한다. 마감일이 오늘이면 지남이 아니다.
 
